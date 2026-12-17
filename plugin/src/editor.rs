@@ -31,6 +31,8 @@ pub struct ChordSlopEditor {
     gui: Option<GuiContext>,
     view: View,
     user: UserPresets,
+    /// The last note-on shown in the status line.
+    last_note: u32,
 }
 
 impl ChordSlopEditor {
@@ -46,6 +48,7 @@ impl ChordSlopEditor {
             gui: None,
             view: View::default(),
             user: UserPresets::default(),
+            last_note: 0,
         }
     }
 
@@ -239,6 +242,18 @@ impl NiceEguiApp for ChordSlopEditor {
             let note = learned.min(chordslop_core::session::MAX_LOW_NOTE);
             self.edit(|s, _| s.low_note = note);
             self.view.status = format!("Pads start at MIDI note {}", view::note_label(note));
+        }
+        // Show what velocity arrives and what the chord plays at.
+        let last = self.shared.last_note.load(Ordering::Relaxed);
+        if last != self.last_note && last != 0 {
+            self.last_note = last;
+            let key = (last >> 16 & 0xff) as i32;
+            self.view.status = format!(
+                "{} in at velocity {}, chord out at {}",
+                view::note_label(key),
+                last >> 8 & 0xff,
+                last & 0xff
+            );
         }
         // Parameters changed by the host while the window was closed, or just now.
         if sync::changed(&self.params, &self.shared) {

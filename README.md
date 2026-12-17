@@ -88,11 +88,20 @@ Sixteen notes play the pads: from the *Low note* (C2, note 36, by default: pad 1
 mini) up 15 semitones. Every other note passes through unchanged, as a single note. *Learn* sets
 the low note from the next note you play. The layout menu sets how the 16 notes land on the grid.
 
-The key, the mode, the pads and the MIDI mapping are saved with the project. Five settings are
+The key, the mode, the pads and the MIDI mapping are saved with the project. Seven settings are
 host parameters, so they show in the device lane and can be automated: *Voicing*, *Key*, *Mode*,
-*Preset* (the factory presets) and *Transpose pads with key*. A key change there moves the pads as
+*Preset* (the factory presets), *Transpose pads with key*, *Velocity* and *Velocity
+sensitivity*. A key change there moves the pads as
 in the window, and a mode change rebuilds an unedited preset. A preset with its own mode switches
 the mode. While the window is closed, the *Mode* knob shows the old mode until the window opens.
+
+**Velocity.** Every note of a chord plays at the velocity you played the pad with. *Velocity
+sensitivity* sets how much of your playing goes through: at 100% (the default) all of it, at 0%
+none, and every chord plays at the *Velocity* level (100 by default). Clicks in the window always
+play at the *Velocity* level. The status line shows the velocity of each note that arrives and of
+the chord that goes out. A chord of five notes sounds louder than one note at the same velocity.
+The *Mix* knob that MorningDAW shows on the device is the host's own dry/wet control for audio. It
+does nothing for a note effect, and a plugin cannot use it.
 
 Your own presets are stored in one file, shared by every project: `ChordSlop/user-presets.json` in
 your configuration folder (`~/.config` on Linux, `%APPDATA%` on Windows,

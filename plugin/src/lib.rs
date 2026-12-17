@@ -29,8 +29,11 @@ use std::sync::{
 const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(view::WIDTH, view::HEIGHT);
 const GUI_TO_AUDIO_CAPACITY: usize = 256;
 
-/// The velocity of chords from the plugin window.
-const GUI_VELOCITY: f32 = 0.8;
+/// The velocity of a chord: between the fixed level and the velocity played, by the sensitivity.
+/// A sensitivity of 1 passes the velocity played, 0 gives the fixed level. All values are 0 to 1.
+pub fn chord_velocity(played: f32, fixed: f32, sensitivity: f32) -> f32 {
+    (fixed + (played - fixed) * sensitivity).clamp(1.0 / 127.0, 1.0)
+}
 
 /// The voicing styles as a host parameter.
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +173,12 @@ pub struct ChordSlopParams {
     pub preset: IntParam,
     #[id = "transpose"]
     pub transpose: BoolParam,
+    /// The velocity of window clicks, and the level that the sensitivity pulls towards.
+    #[id = "velocity"]
+    pub velocity: IntParam,
+    /// 100%: chords play at the velocity played. 0%: at the Velocity level.
+    #[id = "sensitivity"]
+    pub sensitivity: FloatParam,
     /// Saved with the project.
     #[persist = "session"]
     pub session: SessionField,
@@ -205,6 +214,15 @@ impl ChordSlopParams {
                     .or_else(|| text.parse().ok())
             })),
             transpose: BoolParam::new("Transpose pads with key", true),
+            velocity: IntParam::new("Velocity", 100, IntRange::Linear { min: 1, max: 127 }),
+            sensitivity: FloatParam::new(
+                "Velocity sensitivity",
+                1.0,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            )
+            .with_unit("%")
+            .with_value_to_string(formatters::v2s_f32_percentage(0))
+            .with_string_to_value(formatters::s2v_f32_percentage()),
             session: SessionField { session: RwLock::new(Session::default()), shared },
         }
     }
@@ -266,6 +284,9 @@ pub struct Shared {
     pub learned: AtomicI32,
     /// One bit per sounding pad.
     pub active: AtomicU32,
+    /// The last note-on received: `key << 16 | velocity in << 8 | velocity out`, all 0 to 127,
+    /// plus 1 << 24 so that 0 means none yet. The window shows it.
+    pub last_note: AtomicU32,
     pub counters: Counters,
     /// The host parameters last applied to the session.
     pub seen: sync::Seen,
@@ -325,6 +346,7 @@ impl Default for ChordSlop {
             learn_armed: AtomicBool::new(false),
             learned: AtomicI32::new(-1),
             active: AtomicU32::new(0),
+            last_note: AtomicU32::new(0),
             counters: Counters::default(),
             seen: sync::Seen::default(),
             sync_pending: AtomicBool::new(false),
@@ -448,6 +470,8 @@ impl Plugin for ChordSlop {
         let table = self.table.read();
         let style: Style = self.params.voicing.value().into();
         let engine = &mut self.engine;
+        let fixed = self.params.velocity.value() as f32 / 127.0;
+        let sensitivity = self.params.sensitivity.value();
 
         // When the transport stops, stop the chords that clips started. This goes first, so its
         // note-offs at timing 0 come before this buffer's events.
@@ -462,10 +486,12 @@ impl Plugin for ChordSlop {
         // Window pads play at the start of the buffer.
         while let Ok(msg) = self.from_gui.pop() {
             match msg {
-                GuiMsg::PadDown(pad) => engine
-                    .gui_down(table, style, pad, |o| send(context, counters, 0, GUI_VELOCITY, o)),
-                GuiMsg::ChordDown(slot, chord) => engine
-                    .gui_chord_down(slot, chord, |o| send(context, counters, 0, GUI_VELOCITY, o)),
+                GuiMsg::PadDown(pad) => {
+                    engine.gui_down(table, style, pad, |o| send(context, counters, 0, fixed, o))
+                }
+                GuiMsg::ChordDown(slot, chord) => {
+                    engine.gui_chord_down(slot, chord, |o| send(context, counters, 0, fixed, o))
+                }
                 GuiMsg::Up(slot) => engine.gui_up(slot, |o| send(context, counters, 0, 0.0, o)),
             }
         }
@@ -481,8 +507,15 @@ impl Plugin for ChordSlop {
                         self.repaint_notifier.request_repaint();
                         continue;
                     }
+                    let out = chord_velocity(velocity, fixed, sensitivity);
+                    let to_127 = |v: f32| (v * 127.0).round().clamp(0.0, 127.0) as u32;
+                    self.shared.last_note.store(
+                        1 << 24 | (key as u32) << 16 | to_127(velocity) << 8 | to_127(out),
+                        Ordering::Relaxed,
+                    );
+                    self.repaint_notifier.request_repaint();
                     let played = engine.note_on(table, style, ch, key, |o| {
-                        send(context, counters, timing, velocity, o)
+                        send(context, counters, timing, out, o)
                     });
                     if !played && context.try_send_event(event).is_err() {
                         bump(&counters.send_failed);
@@ -559,3 +592,16 @@ impl ClapPlugin for ChordSlop {
 }
 
 nice_export_clap!(ChordSlop);
+
+#[cfg(test)]
+mod tests {
+    use super::chord_velocity;
+
+    #[test]
+    fn velocity_follows_the_sensitivity() {
+        assert_eq!(chord_velocity(0.3, 0.8, 1.0), 0.3, "100% passes the velocity played");
+        assert_eq!(chord_velocity(0.3, 0.8, 0.0), 0.8, "0% gives the fixed level");
+        assert!((chord_velocity(0.2, 0.8, 0.5) - 0.5).abs() < 1e-6, "50% is half way");
+        assert!(chord_velocity(0.0, 0.0, 1.0) > 0.0, "a note-on never has velocity 0");
+    }
+}
