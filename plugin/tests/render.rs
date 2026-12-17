@@ -19,8 +19,16 @@ struct Scene {
 }
 
 fn render(name: &str, scene: Scene) {
-    let mut harness =
-        Harness::builder().with_size(egui::vec2(WIDTH, HEIGHT)).wgpu().build_ui_state(
+    render_at(name, scene, 1.0);
+}
+
+/// Render at a display scale, as Windows does at 125% or 150%.
+fn render_at(name: &str, scene: Scene, scale: f32) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(WIDTH, HEIGHT))
+        .with_pixels_per_point(scale)
+        .wgpu()
+        .build_ui_state(
             |ui, s: &mut Scene| {
                 if !s.fonts {
                     theme::install(ui.ctx());
@@ -75,6 +83,15 @@ fn render_scenes() {
             s.load_preset(p);
         }),
     );
+    // The scene of the Windows screenshot, at the usual display scales.
+    for (scale, tag) in [(1.0, "100"), (1.25, "125"), (1.5, "150")] {
+        let dorian = scene(|s| {
+            let p = chordslop_core::presets::find("Floating Dorian").unwrap();
+            s.load_preset(p);
+            s.set_key(0, None);
+        });
+        render_at(&format!("dorian_c_{tag}"), dorian, scale);
+    }
     let mut playing = scene(|s| s.change_mode(6, None));
     playing.active = 0b101;
     render("minor_playing", playing);

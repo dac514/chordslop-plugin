@@ -2,9 +2,10 @@
 //! switch, value boxes, checkboxes and group panels.
 
 use super::theme::{self, *};
+use egui::emath::GuiRounding;
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, UiBuilder, pos2, vec2,
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
+    UiBuilder, pos2, vec2,
 };
 
 /// The height of one control row.
@@ -31,11 +32,21 @@ pub fn fit_text(ui: &Ui, text: &str, font: FontId, width: f32) -> String {
     String::new()
 }
 
+/// A box with a one-pixel edge, snapped to whole screen pixels. A stroke at a display scale such
+/// as 125% can fall between two screen pixels and fade away; a filled edge one screen pixel wide
+/// stays sharp at any scale. Returns the snapped rectangle.
+pub fn framed(ui: &Ui, rect: Rect, radius: CornerRadius, fill: Color32, edge: Color32) -> Rect {
+    let ppp = ui.ctx().pixels_per_point();
+    let r = rect.round_to_pixels(ppp);
+    let p = ui.painter();
+    p.rect_filled(r, radius, edge);
+    p.rect_filled(r.shrink(1.0 / ppp), radius, fill);
+    r
+}
+
 /// A group panel: the darker inset box around the circle and the pad editor.
 pub fn group(ui: &Ui, rect: Rect) {
-    let p = ui.painter();
-    p.rect_filled(rect, 3.0, GROUP);
-    p.rect_stroke(rect, 3.0, Stroke::new(1.0, GROUP_EDGE), StrokeKind::Inside);
+    framed(ui, rect, 3.into(), GROUP, GROUP_EDGE);
 }
 
 /// A text label, left- or right-aligned in its rectangle, centred vertically. Its hover area is
@@ -67,11 +78,10 @@ pub fn label(
 
 /// Paint a button face: fill, dark edge and a faint top highlight.
 pub fn button_face(ui: &Ui, rect: Rect, fill: Color32, radius: f32) {
-    let p = ui.painter();
-    p.rect_filled(rect, radius, fill);
-    let top = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(rect.width() - 2.0, 1.0));
-    p.rect_filled(top, 0.0, fill.gamma_multiply(1.08));
-    p.rect_stroke(rect, radius, Stroke::new(1.0, BUTTON_EDGE), StrokeKind::Inside);
+    let r = framed(ui, rect, (radius as u8).into(), fill, BUTTON_EDGE);
+    let px = 1.0 / ui.ctx().pixels_per_point();
+    let top = Rect::from_min_size(r.min + vec2(2.0 * px, px), vec2(r.width() - 4.0 * px, px));
+    ui.painter().rect_filled(top, 0.0, fill.gamma_multiply(1.08));
 }
 
 /// A push button. `fill` is `None` for the theme's button colour.
@@ -180,8 +190,7 @@ pub fn switch(
             ne: if i + 1 == items.len() { 2 } else { 0 },
             se: if i + 1 == items.len() { 2 } else { 0 },
         };
-        ui.painter().rect_filled(r, radius, fill);
-        ui.painter().rect_stroke(r, radius, Stroke::new(1.0, BUTTON_EDGE), StrokeKind::Inside);
+        framed(ui, r, radius, fill, BUTTON_EDGE);
         ui.painter().text(r.center(), Align2::CENTER_CENTER, *item, font(SIZE), TEXT_STRONG);
         if resp.clicked() {
             clicked = Some(i);
@@ -201,9 +210,8 @@ pub fn valuebox(
     show: impl Fn(i32) -> String,
 ) -> (Option<i32>, Response) {
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    framed(ui, rect, 2.into(), FIELD, FIELD_EDGE);
     let p = ui.painter();
-    p.rect_filled(rect, 2.0, FIELD);
-    p.rect_stroke(rect, 2.0, Stroke::new(1.0, FIELD_EDGE), StrokeKind::Inside);
     let c = pos2(rect.left() + 9.0, rect.center().y);
     let left = vec![pos2(c.x + 2.0, c.y - 4.0), pos2(c.x + 2.0, c.y + 4.0), pos2(c.x - 3.0, c.y)];
     let c2 = pos2(rect.left() + 20.0, rect.center().y);
@@ -253,10 +261,9 @@ pub fn valuebox(
 pub fn checkbox(ui: &mut Ui, id: &str, pos: Pos2, on: bool) -> Response {
     let rect = Rect::from_min_size(pos, vec2(14.0, 14.0));
     let resp = ui.interact(rect.expand(2.0), ui.scope_id().with(id), Sense::click());
-    let p = ui.painter();
     if on {
-        p.rect_filled(rect, 2.0, ACCENT);
-        p.rect_stroke(rect, 2.0, Stroke::new(1.0, BUTTON_EDGE), StrokeKind::Inside);
+        framed(ui, rect, 2.into(), ACCENT, BUTTON_EDGE);
+        let p = ui.painter();
         let tick = vec![
             pos2(rect.left() + 3.5, rect.center().y),
             pos2(rect.left() + 6.0, rect.bottom() - 4.0),
@@ -264,8 +271,7 @@ pub fn checkbox(ui: &mut Ui, id: &str, pos: Pos2, on: bool) -> Response {
         ];
         p.add(Shape::line(tick, Stroke::new(1.6, TEXT_STRONG)));
     } else {
-        p.rect_filled(rect, 2.0, FIELD);
-        p.rect_stroke(rect, 2.0, Stroke::new(1.0, FIELD_EDGE), StrokeKind::Inside);
+        framed(ui, rect, 2.into(), FIELD, FIELD_EDGE);
     }
     resp
 }
