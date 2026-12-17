@@ -205,6 +205,8 @@ pub struct View {
     held_center: Option<Pad>,
     anim: Anim,
     pub status: String,
+    /// The window size as the windowing layer knows it, for the status tooltip.
+    pub window_size: Option<(f32, f32)>,
 }
 
 impl View {
@@ -852,12 +854,15 @@ impl View {
         let resp = widgets::label(ui, r, &shown, font(SIZE), TEXT_DIM, Align2::RIGHT_CENTER);
         // The tooltip also tells the window size egui draws at, to find host size problems.
         let window = ui.ctx().content_rect();
-        let size = format!(
+        let mut size = format!(
             "Window: {:.0} x {:.0} points at scale {:.2} (expected {WIDTH:.0} x {HEIGHT:.0})",
             window.width(),
             window.height(),
             ui.ctx().pixels_per_point()
         );
+        if let Some((w, h)) = self.window_size {
+            size.push_str(&format!("\nHost window: {w:.0} x {h:.0} points"));
+        }
         if shown != self.status {
             resp.on_hover_text(format!("{}\n\n{size}", self.status));
         } else {
