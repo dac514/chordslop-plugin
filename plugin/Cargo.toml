@@ -1,0 +1,24 @@
+[package]
+name = "chordslop"
+version = "0.1.0"
+description = "Chord pads as a CLAP note effect"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+# CLAP only: VST3 has no note-effect category, so MorningDAW can only load it as an instrument.
+nice-plug = { version = "0.4.2", default-features = false, features = [
+    "editor",
+    "tracing-subscriber",
+    "assert_process_allocs",
+] }
+nice-plug-egui = "0.6.0"
+egui = { version = "0.37.0", features = ["default_fonts"] }
+rtrb = "0.4.0"
