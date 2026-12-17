@@ -850,8 +850,18 @@ impl View {
         // A long status (a preset description) is cut to fit, with its full text in the tooltip.
         let shown = widgets::fit_text(ui, &self.status, font(SIZE), r.width() - GAP);
         let resp = widgets::label(ui, r, &shown, font(SIZE), TEXT_DIM, Align2::RIGHT_CENTER);
+        // The tooltip also tells the window size egui draws at, to find host size problems.
+        let window = ui.ctx().content_rect();
+        let size = format!(
+            "Window: {:.0} x {:.0} points at scale {:.2} (expected {WIDTH:.0} x {HEIGHT:.0})",
+            window.width(),
+            window.height(),
+            ui.ctx().pixels_per_point()
+        );
         if shown != self.status {
-            resp.on_hover_text(&self.status);
+            resp.on_hover_text(format!("{}\n\n{size}", self.status));
+        } else {
+            resp.on_hover_text(size);
         }
     }
 }

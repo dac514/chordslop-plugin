@@ -24,8 +24,13 @@ fn render(name: &str, scene: Scene) {
 
 /// Render at a display scale, as Windows does at 125% or 150%.
 fn render_at(name: &str, scene: Scene, scale: f32) {
+    render_sized(name, scene, scale, HEIGHT);
+}
+
+/// Render in a window of another height, as a host that gives fewer points than asked.
+fn render_sized(name: &str, scene: Scene, scale: f32, height: f32) {
     let mut harness = Harness::builder()
-        .with_size(egui::vec2(WIDTH, HEIGHT))
+        .with_size(egui::vec2(WIDTH, height))
         .with_pixels_per_point(scale)
         .wgpu()
         .build_ui_state(
@@ -92,6 +97,8 @@ fn render_scenes() {
         });
         render_at(&format!("dorian_c_{tag}"), dorian, scale);
     }
+    // MorningDAW on Windows gives a window 3 points shorter than asked.
+    render_sized("short_582", scene(|_| {}), 1.0, HEIGHT - 3.0);
     let mut playing = scene(|s| s.change_mode(6, None));
     playing.active = 0b101;
     render("minor_playing", playing);
