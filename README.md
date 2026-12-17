@@ -77,8 +77,8 @@ and Intel Macs. Nobody has tested it on a Mac yet, so please report how it goes.
 
 ## Use it in MorningDAW
 
-ChordSlop is tested in [MorningDAW](https://morningdewmedia.com/products/morningdaw/) on Linux. It
-should work in any host that loads CLAP note effects.
+ChordSlop is tested in [MorningDAW](https://morningdewmedia.com/products/morningdaw/) on Linux and
+Windows. It should work in any host that loads CLAP note effects.
 
 1. On an instrument track (Track 1), add ChordSlop in front of the instrument: use the *+* in
    front of the instrument, then *Note effects (MIDI)*.
