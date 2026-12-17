@@ -250,6 +250,10 @@ impl<'a> PersistentField<'a, Session> for SessionField {
         new_value.normalize();
         self.shared.publish(&new_value);
         *self.write() = new_value;
+        // The host restores the parameters before this field. Their values belong to this session,
+        // so they must not be applied to it as changes (a stale Preset parameter would replace a
+        // user preset).
+        self.shared.state_loaded.store(true, Ordering::Relaxed);
     }
 
     fn map<F, R>(&self, f: F) -> R
@@ -292,6 +296,8 @@ pub struct Shared {
     pub seen: sync::Seen,
     /// A background task to apply them is on its way.
     sync_pending: AtomicBool,
+    /// Saved state was just loaded: take the parameters as applied.
+    pub state_loaded: AtomicBool,
 }
 
 impl Shared {
@@ -350,6 +356,7 @@ impl Default for ChordSlop {
             counters: Counters::default(),
             seen: sync::Seen::default(),
             sync_pending: AtomicBool::new(false),
+            state_loaded: AtomicBool::new(false),
         });
         let params = Arc::new(ChordSlopParams::new(shared.clone()));
         let (to_audio, from_gui) = rtrb::RingBuffer::new(GUI_TO_AUDIO_CAPACITY);
@@ -595,7 +602,7 @@ nice_export_clap!(ChordSlop);
 
 #[cfg(test)]
 mod tests {
-    use super::chord_velocity;
+    use super::*;
 
     #[test]
     fn velocity_follows_the_sensitivity() {
@@ -603,5 +610,30 @@ mod tests {
         assert_eq!(chord_velocity(0.3, 0.8, 0.0), 0.8, "0% gives the fixed level");
         assert!((chord_velocity(0.2, 0.8, 0.5) - 0.5).abs() < 1e-6, "50% is half way");
         assert!(chord_velocity(0.0, 0.0, 1.0) > 0.0, "a note-on never has velocity 0");
+    }
+
+    #[test]
+    fn loading_a_project_keeps_a_user_preset() {
+        let plugin = ChordSlop::default();
+        let (params, shared) = (&plugin.params, &plugin.shared);
+        sync::mark_seen(params, shared);
+        // The host restores the parameters first: the Preset parameter still names the last
+        // factory preset picked, Gospel / R&B.
+        let gospel = chordslop_core::presets::FACTORY
+            .iter()
+            .position(|p| p.name.starts_with("Gospel"))
+            .unwrap() as i32;
+        use nice_plug::params::InternalParamMut;
+        unsafe { params.preset._internal_set_plain_value(gospel) };
+        // Then the session, which came from the user's own preset.
+        let mut saved = Session::default();
+        saved.set_key(7, None);
+        saved.preset_name = Some("DacTest".into());
+        saved.dirty = false;
+        params.session.set(saved.clone());
+        assert!(!sync::changed(params, shared), "restored parameters are not changes");
+        sync::apply(params, shared, &Default::default());
+        assert_eq!(params.session.read().preset_name.as_deref(), Some("DacTest"));
+        assert_eq!(params.session.read().pads, saved.pads);
     }
 }

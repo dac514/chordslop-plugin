@@ -54,8 +54,13 @@ fn store(s: &Seen, v: Values) {
     s.transpose.store(v.transpose, Ordering::Relaxed);
 }
 
-/// Has a parameter changed since it was last applied? Realtime-safe: it only reads values.
+/// Has a parameter changed since it was last applied? Realtime-safe: it only reads and stores
+/// atomics. Right after saved state loads, the restored values are taken as applied.
 pub fn changed(params: &ChordSlopParams, shared: &Shared) -> bool {
+    if shared.state_loaded.swap(false, Ordering::Relaxed) {
+        mark_seen(params, shared);
+        return false;
+    }
     values(params) != seen(&shared.seen)
 }
 
