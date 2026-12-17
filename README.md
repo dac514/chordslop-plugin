@@ -11,9 +11,11 @@ instrument.
 ## Status
 
 - **Phase 0, spike: done.** The CLAP loads in MorningDAW as a note effect, and chords record on a
-  second track. Each incoming note still plays a major triad, and the window has one test button.
+  second track.
 - **Phase 1, core port: done.** `core/` holds the music logic of the Lua tool in Rust.
-- **Next: Phase 2.** The plugin plays the real pads through `core/`.
+- **Phase 2, engine: in test.** The 16 pads play their voiced chords. The window has the key, the
+  mode, the presets, the voicing, *Fit pads to key*, the pads and the MIDI mapping. The circle,
+  the pad editor, the keyboard and user presets come in Phase 3.
 
 ## Layout
 
@@ -22,6 +24,9 @@ instrument.
 | `core/` | `chordslop-core`: the music logic, with no plugin code. One module per pure Lua module of the tool: `theory`, `pads`, `voicing`, `presets`, `circle`, `keyboard`, `colors`, `input` |
 | `core/src/presets/factory.rs` | the factory presets, generated from the Lua tool by `tools/gen_presets.lua` |
 | `core/tests/golden_*.rs` | compare `core/` with the Lua tool, using `core/tests/golden/*.json` |
+| `core/src/session.rs` | the saved state, and the rules for key, mode, preset and fit changes |
+| `plugin/src/engine.rs` | the audio thread: pads to chords, held notes |
+| `plugin/src/editor.rs` | the window (egui) |
 | `plugin/` | the CLAP plugin (nice-plug and egui) |
 | `tools/golden/` | Lua scripts that build the golden JSON from the Lua tool |
 | `xtask/` | `cargo xtask bundle`, the nice-plug bundler |
@@ -73,23 +78,38 @@ build as an instrument.
 
 1. On an instrument track (Track 1), add ChordSlop in front of the instrument: use the *+* in
    front of the instrument, then *Note effects (MIDI)*.
-2. Play your keyboard, or hold a button in the ChordSlop window. You hear chords.
+2. Click a pad in the ChordSlop window, or play a controller pad. You hear its chord.
+
+Sixteen notes play the pads: from the *Low note* (36 by default, pad 1 of an MPK mini) up 15
+semitones. Each pad shows its note. Every other note passes through unchanged, as a single note.
+*Learn* sets the low note from the next note you play. *Pad layout* sets how the 16 notes land on
+the grid.
+
+The key, the mode, the pads and the MIDI mapping are saved with the project. The voicing is a
+host parameter, so MorningDAW can automate it.
 
 ### Record the chords
 
-A track records what reaches its input, never what its own devices make of it. Track 1 records
-only the keys you play. To record the chords, record them on a second track:
+A track records what reaches its input, never what its own devices make of it. There are two
+ways to record.
 
-1. Add a second instrument track (Track 2), and load an instrument on it.
-2. Select Track 2 and press `I` to open the Inspector.
-3. Click *MIDI Input*. Under *Track 1*, choose **ChordSlop**, the point after ChordSlop. The field
-   reads *Track: Track 1 > ChordSlop*.
-4. Arm Track 2 with the record button on its header, then press Record.
-5. Play the keyboard, or press the buttons in the ChordSlop window. Track 2's clip holds every
-   note of each chord.
+**Full chords, on two tracks.** The clip holds every note of each chord.
 
-Track 2 has no ChordSlop, so its clip plays back the chords as recorded. While Track 2 is
-routed, it listens only to Track 1, not to your keyboard.
+1. Track 1 holds only ChordSlop, with no instrument after it.
+2. Track 2 holds the instrument. Select Track 2 and press `I` to open the Inspector. Click
+   *MIDI Input*, and under *Track 1* choose **ChordSlop**. The field reads
+   *Track: Track 1 > ChordSlop*.
+3. Arm **both** tracks, then press Record. Track 1 must be armed: your controller only reaches an
+   armed track, and Track 2 listens only to Track 1. Monitoring Track 1 without arming it does
+   not work.
+4. Play. Track 2 records the chords. Track 1 records the pad notes too: delete that clip
+   afterwards, or keep it as a sketch.
 
-The window counts notes. *Notes in* goes up by 1 for each key you play. *Notes out* goes up by 3
-for each chord. *Refused* counts events that the host would not take, so it should stay at 0.
+**Pad notes, on one track.** Put ChordSlop in front of the instrument on one track, arm it and
+record. The clip holds one note per pad press, and ChordSlop turns each one into its chord on
+playback. The clip then depends on ChordSlop: change the key, the preset or a pad, and the
+playback changes too.
+
+The window counts notes. *Notes in* goes up by 1 for each note that reaches ChordSlop. *Notes out*
+goes up by the number of notes in each chord. *Refused* counts events that the host would not
+take, so it should stay at 0.

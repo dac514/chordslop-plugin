@@ -14,5 +14,6 @@ pub mod input;
 pub mod keyboard;
 pub mod pads;
 pub mod presets;
+pub mod session;
 pub mod theory;
 pub mod voicing;

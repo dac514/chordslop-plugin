@@ -4,23 +4,22 @@
 //! stops, so one release never cuts a note that another pad still holds. Nothing here allocates,
 //! because it runs on the audio thread.
 
-/// Most notes one chord can hold.
-pub const MAX_CHORD: usize = 8;
+use chordslop_core::voicing::MAX_NOTES;
 
-/// The notes of one chord.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The notes of one chord. Holds as many notes as any pad can play.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Chord {
-    notes: [u8; MAX_CHORD],
+    notes: [u8; MAX_NOTES],
     len: u8,
 }
 
 impl Chord {
-    /// Build a chord from MIDI note numbers. Notes outside 0..=127 and notes past `MAX_CHORD`
-    /// are dropped.
+    /// Build a chord from MIDI note numbers. Notes outside 0..=127 are dropped, and so are notes
+    /// past `MAX_NOTES` (a test in `core` checks that no pad plays more).
     pub fn from_notes(notes: &[i32]) -> Self {
-        let mut chord = Chord { notes: [0; MAX_CHORD], len: 0 };
+        let mut chord = Chord::default();
         for &n in notes {
-            if (0..=127).contains(&n) && (chord.len as usize) < MAX_CHORD {
+            if (0..=127).contains(&n) && (chord.len as usize) < MAX_NOTES {
                 chord.notes[chord.len as usize] = n as u8;
                 chord.len += 1;
             }
@@ -50,10 +49,18 @@ pub enum Trigger {
 
 const GUI_PADS: usize = 16;
 
+/// A chord held by one trigger: its channel, its notes and the pad that played it.
+#[derive(Debug, Clone, Copy)]
+struct Slot {
+    channel: u8,
+    chord: Chord,
+    pad: u8,
+}
+
 /// The chords that are held now.
 pub struct Held {
-    by_note: [[Option<Chord>; 128]; 16],
-    by_pad: [Option<(u8, Chord)>; GUI_PADS],
+    by_note: [[Option<Slot>; 128]; 16],
+    by_pad: [Option<Slot>; GUI_PADS],
     count: [[u16; 128]; 16],
 }
 
@@ -64,22 +71,23 @@ impl Default for Held {
 }
 
 impl Held {
-    fn slot(&mut self, trigger: Trigger) -> Option<&mut Option<Chord>> {
+    fn slot(&mut self, trigger: Trigger) -> Option<&mut Option<Slot>> {
         match trigger {
             Trigger::Note { channel, key } => {
                 Some(&mut self.by_note[(channel & 15) as usize][(key & 127) as usize])
             }
-            Trigger::Gui { .. } => None,
+            Trigger::Gui { pad } => self.by_pad.get_mut(pad as usize),
         }
     }
 
-    /// Start `chord` on `channel` for `trigger`. A trigger that already holds a chord releases
-    /// it first.
+    /// Start `chord` of `pad` on `channel` for `trigger`. A trigger that already holds a chord
+    /// releases it first.
     pub fn press(
         &mut self,
         trigger: Trigger,
         channel: u8,
         chord: Chord,
+        pad: u8,
         mut emit: impl FnMut(Out),
     ) {
         self.release(trigger, &mut emit);
@@ -91,34 +99,15 @@ impl Held {
             }
             *c += 1;
         }
-        match trigger {
-            Trigger::Gui { pad } => {
-                if let Some(slot) = self.by_pad.get_mut(pad as usize) {
-                    *slot = Some((channel, chord));
-                }
-            }
-            _ => {
-                if let Some(slot) = self.slot(trigger) {
-                    *slot = Some(chord);
-                }
-            }
+        if let Some(slot) = self.slot(trigger) {
+            *slot = Some(Slot { channel, chord, pad });
         }
     }
 
-    /// Stop the chord that `trigger` holds, if any.
-    pub fn release(&mut self, trigger: Trigger, mut emit: impl FnMut(Out)) {
-        let (channel, chord) = match trigger {
-            Trigger::Gui { pad } => {
-                match self.by_pad.get_mut(pad as usize).and_then(Option::take) {
-                    Some(held) => held,
-                    None => return,
-                }
-            }
-            Trigger::Note { channel, .. } => match self.slot(trigger).and_then(Option::take) {
-                Some(chord) => (channel & 15, chord),
-                None => return,
-            },
-        };
+    /// Stop the chord that `trigger` holds. Returns the pad it played, or `None` when the trigger
+    /// held nothing.
+    pub fn release(&mut self, trigger: Trigger, mut emit: impl FnMut(Out)) -> Option<u8> {
+        let Slot { channel, chord, pad } = self.slot(trigger).and_then(Option::take)?;
         for &key in chord.notes() {
             let c = &mut self.count[channel as usize][key as usize];
             if *c > 0 {
@@ -128,22 +117,20 @@ impl Held {
                 }
             }
         }
+        Some(pad)
     }
 
-    /// Stop every chord that incoming notes hold on `channel`.
-    pub fn release_channel(&mut self, channel: u8, mut emit: impl FnMut(Out)) {
+    /// Stop every chord that incoming notes hold on `channel`. Calls `released` with each pad.
+    pub fn release_channel(
+        &mut self,
+        channel: u8,
+        mut emit: impl FnMut(Out),
+        mut released: impl FnMut(u8),
+    ) {
         for key in 0..128u8 {
-            self.release(Trigger::Note { channel, key }, &mut emit);
-        }
-    }
-
-    /// Stop everything.
-    pub fn release_all(&mut self, mut emit: impl FnMut(Out)) {
-        for channel in 0..16u8 {
-            self.release_channel(channel, &mut emit);
-        }
-        for pad in 0..GUI_PADS as u8 {
-            self.release(Trigger::Gui { pad }, &mut emit);
+            if let Some(pad) = self.release(Trigger::Note { channel, key }, &mut emit) {
+                released(pad);
+            }
         }
     }
 }
@@ -167,12 +154,14 @@ mod tests {
     fn press_and_release_pair_up() {
         let mut held = Held::default();
         let t = Trigger::Note { channel: 0, key: 60 };
+        let mut pad = None;
         let out = run(|o| {
-            held.press(t, 0, Chord::from_notes(&[60, 64, 67]), |e| o.push(e));
-            held.release(t, |e| o.push(e));
+            held.press(t, 0, Chord::from_notes(&[60, 64, 67]), 3, |e| o.push(e));
+            pad = held.release(t, |e| o.push(e));
         });
         assert_eq!(out.len(), 6);
         assert!(matches!(out[3], Out::Off { key: 60, .. }));
+        assert_eq!(pad, Some(3));
     }
 
     #[test]
@@ -181,8 +170,8 @@ mod tests {
         let a = Trigger::Note { channel: 0, key: 60 };
         let b = Trigger::Gui { pad: 0 };
         let out = run(|o| {
-            held.press(a, 0, Chord::from_notes(&[60, 64, 67]), |e| o.push(e));
-            held.press(b, 0, Chord::from_notes(&[64, 67, 71]), |e| o.push(e));
+            held.press(a, 0, Chord::from_notes(&[60, 64, 67]), 0, |e| o.push(e));
+            held.press(b, 0, Chord::from_notes(&[64, 67, 71]), 1, |e| o.push(e));
             o.clear();
             held.release(a, |e| o.push(e));
         });
@@ -190,26 +179,31 @@ mod tests {
     }
 
     #[test]
-    fn release_all_leaves_nothing_on() {
+    fn release_channel_reports_pads() {
         let mut held = Held::default();
+        let mut pads = Vec::new();
         let out = run(|o| {
             held.press(
                 Trigger::Note { channel: 2, key: 40 },
                 2,
-                Chord::from_notes(&[40, 44]),
+                Chord::from_notes(&[40]),
+                7,
                 |e| o.push(e),
             );
-            held.press(Trigger::Gui { pad: 3 }, 0, Chord::from_notes(&[60]), |e| o.push(e));
+            held.press(Trigger::Gui { pad: 3 }, 0, Chord::from_notes(&[60]), 3, |e| o.push(e));
             o.clear();
-            held.release_all(|e| o.push(e));
+            held.release_channel(2, |e| o.push(e), |p| pads.push(p));
         });
-        assert_eq!(out.len(), 3);
+        assert_eq!(out, vec![Out::Off { channel: 2, key: 40 }]);
+        assert_eq!(pads, vec![7], "window pads keep playing");
     }
 
     #[test]
     fn release_without_press_does_nothing() {
         let mut held = Held::default();
-        let out = run(|o| held.release(Trigger::Note { channel: 0, key: 1 }, |e| o.push(e)));
+        let mut pad = Some(0);
+        let out = run(|o| pad = held.release(Trigger::Note { channel: 0, key: 1 }, |e| o.push(e)));
         assert!(out.is_empty());
+        assert_eq!(pad, None, "an unknown note-off passes through");
     }
 }

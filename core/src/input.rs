@@ -8,7 +8,7 @@ const ROW: i32 = 4;
 
 /// How the 16 chromatic controller notes land on the 4x4 grid. Pads are numbered in reading
 /// order, top-left first. Stored as 1 to 3, like the Lua layout index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Layout {
     /// The lowest note is the top-left pad.
     Rows = 1,

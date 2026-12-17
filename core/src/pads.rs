@@ -12,7 +12,7 @@ pub const DEFAULT_OCTAVE: i32 = 4;
 pub const NO_BASS: i32 = -1;
 
 /// One pad.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pad {
     /// Pitch class, 0 to 11.
     pub root: i32,
