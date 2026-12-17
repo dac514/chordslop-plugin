@@ -7,6 +7,8 @@
 mod editor;
 pub mod engine;
 pub mod held;
+mod sync;
+pub mod view;
 
 use chordslop_core::session::Session;
 use chordslop_core::voicing::Style;
@@ -24,7 +26,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
 };
 
-const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(560.0, 520.0);
+const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(view::WIDTH, view::HEIGHT);
 const GUI_TO_AUDIO_CAPACITY: usize = 256;
 
 /// The velocity of chords from the plugin window.
@@ -61,10 +63,113 @@ impl From<Style> for VoicingParam {
     }
 }
 
+/// The key as a host parameter.
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyParam {
+    #[id = "c"]
+    C,
+    #[id = "c#"]
+    #[name = "C# / Db"]
+    Cs,
+    #[id = "d"]
+    D,
+    #[id = "d#"]
+    #[name = "D# / Eb"]
+    Ds,
+    #[id = "e"]
+    E,
+    #[id = "f"]
+    F,
+    #[id = "f#"]
+    #[name = "F# / Gb"]
+    Fs,
+    #[id = "g"]
+    G,
+    #[id = "g#"]
+    #[name = "G# / Ab"]
+    Gs,
+    #[id = "a"]
+    A,
+    #[id = "a#"]
+    #[name = "A# / Bb"]
+    As,
+    #[id = "b"]
+    B,
+}
+
+impl KeyParam {
+    const ALL: [KeyParam; 12] = [
+        KeyParam::C,
+        KeyParam::Cs,
+        KeyParam::D,
+        KeyParam::Ds,
+        KeyParam::E,
+        KeyParam::F,
+        KeyParam::Fs,
+        KeyParam::G,
+        KeyParam::Gs,
+        KeyParam::A,
+        KeyParam::As,
+        KeyParam::B,
+    ];
+
+    /// The key with a pitch class (0 is C).
+    pub fn from_index(pc: i32) -> Self {
+        Self::ALL[pc.rem_euclid(12) as usize]
+    }
+}
+
+/// The mode as a host parameter. `ModeParam as usize + 1` is the core's mode number.
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeParam {
+    #[id = "ionian"]
+    #[name = "Ionian (major)"]
+    Ionian,
+    #[id = "dorian"]
+    Dorian,
+    #[id = "phrygian"]
+    Phrygian,
+    #[id = "lydian"]
+    Lydian,
+    #[id = "mixolydian"]
+    Mixolydian,
+    #[id = "aeolian"]
+    #[name = "Aeolian (minor)"]
+    Aeolian,
+    #[id = "locrian"]
+    Locrian,
+}
+
+impl ModeParam {
+    const ALL: [ModeParam; 7] = [
+        ModeParam::Ionian,
+        ModeParam::Dorian,
+        ModeParam::Phrygian,
+        ModeParam::Lydian,
+        ModeParam::Mixolydian,
+        ModeParam::Aeolian,
+        ModeParam::Locrian,
+    ];
+
+    /// The mode with the core's number (1 is Ionian).
+    pub fn from_index(mode: usize) -> Self {
+        Self::ALL[mode.clamp(1, 7) - 1]
+    }
+}
+
 #[derive(Params)]
 pub struct ChordSlopParams {
     #[id = "voicing"]
     pub voicing: EnumParam<VoicingParam>,
+    #[id = "key"]
+    pub key: EnumParam<KeyParam>,
+    #[id = "mode"]
+    pub mode: EnumParam<ModeParam>,
+    /// A factory preset, by its place in the preset menu.
+    #[id = "preset"]
+    pub preset: IntParam,
+    #[id = "transpose"]
+    pub transpose: BoolParam,
     /// Saved with the project.
     #[persist = "session"]
     pub session: SessionField,
@@ -72,8 +177,34 @@ pub struct ChordSlopParams {
 
 impl ChordSlopParams {
     fn new(shared: Arc<Shared>) -> Self {
+        let factory = chordslop_core::presets::FACTORY;
+        let default = factory
+            .iter()
+            .position(|p| p.name == chordslop_core::presets::DEFAULT_NAME)
+            .unwrap_or(0) as i32;
         Self {
             voicing: EnumParam::new("Voicing", VoicingParam::Open),
+            key: EnumParam::new("Key", KeyParam::C),
+            mode: EnumParam::new("Mode", ModeParam::Ionian),
+            preset: IntParam::new(
+                "Preset",
+                default,
+                IntRange::Linear { min: 0, max: factory.len() as i32 - 1 },
+            )
+            .with_value_to_string(Arc::new(|v| {
+                chordslop_core::presets::FACTORY
+                    .get(v as usize)
+                    .map_or_else(|| v.to_string(), |p| p.name.to_string())
+            }))
+            .with_string_to_value(Arc::new(|text| {
+                let text = text.trim();
+                chordslop_core::presets::FACTORY
+                    .iter()
+                    .position(|p| p.name.eq_ignore_ascii_case(text))
+                    .map(|i| i as i32)
+                    .or_else(|| text.parse().ok())
+            })),
+            transpose: BoolParam::new("Transpose pads with key", true),
             session: SessionField { session: RwLock::new(Session::default()), shared },
         }
     }
@@ -136,6 +267,10 @@ pub struct Shared {
     /// One bit per sounding pad.
     pub active: AtomicU32,
     pub counters: Counters,
+    /// The host parameters last applied to the session.
+    pub seen: sync::Seen,
+    /// A background task to apply them is on its way.
+    sync_pending: AtomicBool,
 }
 
 impl Shared {
@@ -149,11 +284,23 @@ impl Shared {
     }
 }
 
-/// A message from the plugin window to the audio thread.
+/// Work the audio thread hands to a background thread.
+#[derive(Debug, Clone, Copy)]
+pub enum Task {
+    /// Apply changed host parameters (key, mode, preset, transpose) to the session.
+    Sync,
+}
+
+/// A message from the plugin window to the audio thread. Every variant is `Copy`, so sending one
+/// never allocates.
 #[derive(Debug, Clone, Copy)]
 pub enum GuiMsg {
+    /// A pad pressed in the window.
     PadDown(u8),
-    PadUp(u8),
+    /// A chord that is not a pad (the circle), pressed in a window slot.
+    ChordDown(u8, held::Chord),
+    /// A window slot let go.
+    Up(u8),
 }
 
 pub struct ChordSlop {
@@ -179,6 +326,8 @@ impl Default for ChordSlop {
             learned: AtomicI32::new(-1),
             active: AtomicU32::new(0),
             counters: Counters::default(),
+            seen: sync::Seen::default(),
+            sync_pending: AtomicBool::new(false),
         });
         let params = Arc::new(ChordSlopParams::new(shared.clone()));
         let (to_audio, from_gui) = rtrb::RingBuffer::new(GUI_TO_AUDIO_CAPACITY);
@@ -246,10 +395,21 @@ impl Plugin for ChordSlop {
 
     type Editor = EguiEditor<editor::ChordSlopEditor>;
     type SysExMessage = ();
-    type BackgroundTask = ();
+    type BackgroundTask = Task;
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn task_executor(&mut self) -> TaskExecutor<Self> {
+        let params = self.params.clone();
+        let shared = self.shared.clone();
+        Box::new(move |task| match task {
+            Task::Sync => {
+                shared.sync_pending.store(false, Ordering::Relaxed);
+                sync::apply(&params, &shared, &editor::load_user_presets());
+            }
+        })
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
@@ -272,6 +432,9 @@ impl Plugin for ChordSlop {
         let mut session = self.params.session.write();
         session.normalize();
         self.shared.publish(&session);
+        drop(session);
+        // The saved session already holds what the saved parameters show.
+        sync::mark_seen(&self.params, &self.shared);
         true
     }
 
@@ -301,7 +464,9 @@ impl Plugin for ChordSlop {
             match msg {
                 GuiMsg::PadDown(pad) => engine
                     .gui_down(table, style, pad, |o| send(context, counters, 0, GUI_VELOCITY, o)),
-                GuiMsg::PadUp(pad) => engine.gui_up(pad, |o| send(context, counters, 0, 0.0, o)),
+                GuiMsg::ChordDown(slot, chord) => engine
+                    .gui_chord_down(slot, chord, |o| send(context, counters, 0, GUI_VELOCITY, o)),
+                GuiMsg::Up(slot) => engine.gui_up(slot, |o| send(context, counters, 0, 0.0, o)),
             }
         }
 
@@ -358,6 +523,13 @@ impl Plugin for ChordSlop {
                     }
                 }
             }
+        }
+
+        // Key, mode, preset or transpose changed in the host: apply it off the audio thread.
+        if sync::changed(&self.params, &self.shared)
+            && !self.shared.sync_pending.swap(true, Ordering::Relaxed)
+        {
+            context.execute_background(Task::Sync);
         }
 
         let mask = engine.active_mask();

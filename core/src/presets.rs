@@ -10,6 +10,7 @@ use crate::theory;
 use std::borrow::Cow;
 
 mod factory;
+pub mod user;
 pub use factory::FACTORY;
 
 /// One pad of a preset, relative to a key and mode.

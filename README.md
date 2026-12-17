@@ -13,9 +13,11 @@ instrument.
 - **Phase 0, spike: done.** The CLAP loads in MorningDAW as a note effect, and chords record on a
   second track.
 - **Phase 1, core port: done.** `core/` holds the music logic of the Lua tool in Rust.
-- **Phase 2, engine: in test.** The 16 pads play their voiced chords. The window has the key, the
-  mode, the presets, the voicing, *Fit pads to key*, the pads and the MIDI mapping. The circle,
-  the pad editor, the keyboard and user presets come in Phase 3.
+- **Phase 2, engine: done.** The 16 pads play their voiced chords, and the session is saved with
+  the project.
+- **Phase 3, window: in test.** The window is laid out like the Renoise dialog: the circle of
+  fifths, the pads, the pad editor with its keyboard, the voicing, presets with your own saved
+  ones, and the MIDI mapping.
 
 ## Layout
 
@@ -26,13 +28,22 @@ instrument.
 | `core/tests/golden_*.rs` | compare `core/` with the Lua tool, using `core/tests/golden/*.json` |
 | `core/src/session.rs` | the saved state, and the rules for key, mode, preset and fit changes |
 | `plugin/src/engine.rs` | the audio thread: pads to chords, held notes |
-| `plugin/src/editor.rs` | the window (egui) |
+| `plugin/src/view/` | the window, drawn with egui: layout, circle, keyboard, Renoise-style widgets and theme |
+| `plugin/src/editor.rs` | connects the window to the plugin: session edits, sounds, user preset file |
+| `plugin/tests/render.rs` | draws the window offscreen into `target/ui/*.png` |
+| `plugin/assets/fonts/` | Noto Sans, under the SIL Open Font License (`OFL.txt`) |
 | `plugin/` | the CLAP plugin (nice-plug and egui) |
 | `tools/golden/` | Lua scripts that build the golden JSON from the Lua tool |
 | `xtask/` | `cargo xtask bundle`, the nice-plug bundler |
 
 The core keeps the Lua numbering. Chord types are 1-based and 0 is an empty pad. Modes are 1 to
-7. Notes are Renoise note values 0 to 119, where 48 is C-4. The plugin maps them to MIDI.
+7. Notes are Renoise note values 0 to 119, which are also MIDI note numbers. The window names
+them as MorningDAW does, where MIDI note 60 is C4.
+
+### Looking at the window without a host
+
+`cargo test -p chordslop --test render -- --ignored` draws the window offscreen and saves PNG
+files in `target/ui/`. It needs a GPU adapter or a software Vulkan driver.
 
 ### Golden tests
 
@@ -85,8 +96,14 @@ semitones. Each pad shows its note. Every other note passes through unchanged, a
 *Learn* sets the low note from the next note you play. *Pad layout* sets how the 16 notes land on
 the grid.
 
-The key, the mode, the pads and the MIDI mapping are saved with the project. The voicing is a
-host parameter, so MorningDAW can automate it.
+The key, the mode, the pads and the MIDI mapping are saved with the project. Five settings are
+host parameters, so they show in MorningDAW's device lane and can be automated: *Voicing*, *Key*,
+*Mode*, *Preset* (the factory presets) and *Transpose pads with key*. A key change there moves the
+pads as in the window, and a mode change rebuilds an unedited preset. A preset with its own mode
+switches the mode; while the window is closed, the *Mode* knob shows the old mode until the
+window opens. Your own presets (*Save*) are stored in one file,
+shared by every project: `user-presets.json` in the `ChordSlop` folder of your configuration
+folder (`~/.config` on Linux).
 
 ### Record the chords
 
@@ -109,7 +126,3 @@ ways to record.
 record. The clip holds one note per pad press, and ChordSlop turns each one into its chord on
 playback. The clip then depends on ChordSlop: change the key, the preset or a pad, and the
 playback changes too.
-
-The window counts notes. *Notes in* goes up by 1 for each note that reaches ChordSlop. *Notes out*
-goes up by the number of notes in each chord. *Refused* counts events that the host would not
-take, so it should stay at 0.

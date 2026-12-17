@@ -1,7 +1,7 @@
 //! The audio-thread side: pads to chords, held notes, and which pads sound. No plugin types, so
 //! it can be tested on its own. Nothing here allocates.
 
-use crate::held::{Chord, Held, Out, Trigger};
+use crate::held::{Chord, Held, NO_PAD, Out, Trigger};
 use chordslop_core::input::{Layout, midi_pad};
 use chordslop_core::pads::COUNT;
 use chordslop_core::session::Session;
@@ -53,12 +53,14 @@ pub struct Engine {
 
 impl Engine {
     fn hold(&mut self, pad: u8) {
-        self.holds[pad as usize] = self.holds[pad as usize].saturating_add(1);
+        if let Some(h) = self.holds.get_mut(pad as usize) {
+            *h = h.saturating_add(1);
+        }
     }
 
     fn unhold(&mut self, pad: Option<u8>) {
-        if let Some(p) = pad {
-            self.holds[p as usize] = self.holds[p as usize].saturating_sub(1);
+        if let Some(h) = pad.and_then(|p| self.holds.get_mut(p as usize)) {
+            *h = h.saturating_sub(1);
         }
     }
 
@@ -96,23 +98,40 @@ impl Engine {
     /// transport stopping). Window pads keep playing while their button is down.
     pub fn release_channel(&mut self, channel: u8, emit: impl FnMut(Out)) {
         let mut released = [0u8; COUNT];
-        self.held.release_channel(channel, emit, |p| released[p as usize] += 1);
+        self.held.release_channel(channel, emit, |p| {
+            if let Some(r) = released.get_mut(p as usize) {
+                *r += 1;
+            }
+        });
         for (h, r) in self.holds.iter_mut().zip(released) {
             *h = h.saturating_sub(r);
         }
     }
 
+    /// A pad pressed in the window.
     pub fn gui_down(&mut self, table: &ChordTable, style: Style, pad: u8, emit: impl FnMut(Out)) {
-        let trigger = Trigger::Gui { pad };
+        if (pad as usize) < COUNT {
+            self.gui_press(pad, table.chord(style, pad as usize), pad, emit);
+        }
+    }
+
+    /// A chord that is not a pad (the circle), pressed in window slot `slot`.
+    pub fn gui_chord_down(&mut self, slot: u8, chord: Chord, emit: impl FnMut(Out)) {
+        self.gui_press(slot, chord, NO_PAD, emit);
+    }
+
+    fn gui_press(&mut self, slot: u8, chord: Chord, pad: u8, emit: impl FnMut(Out)) {
+        let trigger = Trigger::Gui { slot };
         let mut emit = emit;
         let old = self.held.release(trigger, &mut emit);
         self.unhold(old);
-        self.held.press(trigger, 0, table.chord(style, pad as usize), pad, emit);
+        self.held.press(trigger, 0, chord, pad, emit);
         self.hold(pad);
     }
 
-    pub fn gui_up(&mut self, pad: u8, emit: impl FnMut(Out)) {
-        let released = self.held.release(Trigger::Gui { pad }, emit);
+    /// A window slot let go: a pad, or a chord on the circle.
+    pub fn gui_up(&mut self, slot: u8, emit: impl FnMut(Out)) {
+        let released = self.held.release(Trigger::Gui { slot }, emit);
         self.unhold(released);
     }
 
@@ -199,6 +218,18 @@ mod tests {
         assert_eq!(engine.active_mask(), 1 << 5);
         engine.gui_up(5, |_| {});
         assert_eq!(engine.active_mask(), 0);
+    }
+
+    #[test]
+    fn circle_chords_do_not_light_pads() {
+        let mut engine = Engine::default();
+        let out = collect(|e| {
+            engine.gui_chord_down(crate::held::SLOT_RING, Chord::from_notes(&[48, 52]), e)
+        });
+        assert_eq!(ons(&out), [48, 52]);
+        assert_eq!(engine.active_mask(), 0);
+        let off = collect(|e| engine.gui_up(crate::held::SLOT_RING, e));
+        assert_eq!(off.len(), 2);
     }
 
     #[test]

@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// Lowest controller note of the pads by default: C1, pad 1 of bank A on an AKAI MPK mini.
 pub const DEFAULT_LOW_NOTE: i32 = 36;
+/// The highest low note: the 16 pads must end at MIDI note 127.
+pub const MAX_LOW_NOTE: i32 = 127 - COUNT as i32 + 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -32,6 +34,8 @@ pub struct Session {
     pub layout: Layout,
     /// The controller note of the first pad in the layout.
     pub low_note: i32,
+    /// Turn the circle smoothly when the key or mode changes.
+    pub animate: bool,
 }
 
 impl Default for Session {
@@ -46,6 +50,7 @@ impl Default for Session {
             transpose_pads: true,
             layout: Layout::default(),
             low_note: DEFAULT_LOW_NOTE,
+            animate: true,
         };
         s.load_preset(presets::default());
         s
@@ -81,7 +86,7 @@ impl Session {
         if !(1..=7).contains(&self.mode) {
             self.mode = theory::MODE_IONIAN;
         }
-        if !(0..=127).contains(&self.low_note) {
+        if !(0..=MAX_LOW_NOTE).contains(&self.low_note) {
             self.low_note = DEFAULT_LOW_NOTE;
         }
         if pads::all_empty(&self.pads) {

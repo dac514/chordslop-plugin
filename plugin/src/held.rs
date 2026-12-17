@@ -40,14 +40,22 @@ pub enum Out {
     Off { channel: u8, key: u8 },
 }
 
-/// Who started a chord: an incoming note on a channel, or a pad in the plugin window.
+/// Who started a chord: an incoming note on a channel, or a slot in the plugin window (the 16
+/// pads, then [`SLOT_RING`] and [`SLOT_CENTER`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
     Note { channel: u8, key: u8 },
-    Gui { pad: u8 },
+    Gui { slot: u8 },
 }
 
-const GUI_PADS: usize = 16;
+/// The window slot of a chord on the circle's rings.
+pub const SLOT_RING: u8 = 16;
+/// The window slot of the tonic chord in the circle's centre.
+pub const SLOT_CENTER: u8 = 17;
+const GUI_SLOTS: usize = 18;
+
+/// The pad tag of a chord that no pad played (the circle).
+pub const NO_PAD: u8 = u8::MAX;
 
 /// A chord held by one trigger: its channel, its notes and the pad that played it.
 #[derive(Debug, Clone, Copy)]
@@ -60,13 +68,13 @@ struct Slot {
 /// The chords that are held now.
 pub struct Held {
     by_note: [[Option<Slot>; 128]; 16],
-    by_pad: [Option<Slot>; GUI_PADS],
+    by_slot: [Option<Slot>; GUI_SLOTS],
     count: [[u16; 128]; 16],
 }
 
 impl Default for Held {
     fn default() -> Self {
-        Held { by_note: [[None; 128]; 16], by_pad: [None; GUI_PADS], count: [[0; 128]; 16] }
+        Held { by_note: [[None; 128]; 16], by_slot: [None; GUI_SLOTS], count: [[0; 128]; 16] }
     }
 }
 
@@ -76,7 +84,7 @@ impl Held {
             Trigger::Note { channel, key } => {
                 Some(&mut self.by_note[(channel & 15) as usize][(key & 127) as usize])
             }
-            Trigger::Gui { pad } => self.by_pad.get_mut(pad as usize),
+            Trigger::Gui { slot } => self.by_slot.get_mut(slot as usize),
         }
     }
 
@@ -168,7 +176,7 @@ mod tests {
     fn shared_note_stops_with_the_last_chord() {
         let mut held = Held::default();
         let a = Trigger::Note { channel: 0, key: 60 };
-        let b = Trigger::Gui { pad: 0 };
+        let b = Trigger::Gui { slot: 0 };
         let out = run(|o| {
             held.press(a, 0, Chord::from_notes(&[60, 64, 67]), 0, |e| o.push(e));
             held.press(b, 0, Chord::from_notes(&[64, 67, 71]), 1, |e| o.push(e));
@@ -190,7 +198,7 @@ mod tests {
                 7,
                 |e| o.push(e),
             );
-            held.press(Trigger::Gui { pad: 3 }, 0, Chord::from_notes(&[60]), 3, |e| o.push(e));
+            held.press(Trigger::Gui { slot: 3 }, 0, Chord::from_notes(&[60]), 3, |e| o.push(e));
             o.clear();
             held.release_channel(2, |e| o.push(e), |p| pads.push(p));
         });
