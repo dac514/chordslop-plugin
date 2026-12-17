@@ -215,15 +215,6 @@ impl ChordSlopEditor {
     }
 }
 
-impl ChordSlopEditor {
-    /// Tell the view the window size as baseview knows it, for the status tooltip. It shows
-    /// whether the plugin draws at the size of its window when a host shows it at another one.
-    fn check_size(&mut self, frame: &mut nice_plug_egui::Frame) {
-        let window = frame.baseview_window().size().logical;
-        self.view.window_size = Some((window.width as f32, window.height as f32));
-    }
-}
-
 impl NiceEguiApp for ChordSlopEditor {
     fn build(
         &mut self,
@@ -245,8 +236,7 @@ impl NiceEguiApp for ChordSlopEditor {
         self.gui = None;
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut nice_plug_egui::Frame) {
-        self.check_size(frame);
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut nice_plug_egui::Frame) {
         let learned = self.shared.learned.swap(-1, Ordering::Relaxed);
         if learned >= 0 {
             let note = learned.min(chordslop_core::session::MAX_LOW_NOTE);
