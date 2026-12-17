@@ -33,8 +33,6 @@ pub struct ChordSlopEditor {
     user: UserPresets,
     /// The last note-on shown in the status line.
     last_note: u32,
-    /// The window was resized once to bring baseview and egui back to one size.
-    size_fixed: bool,
 }
 
 impl ChordSlopEditor {
@@ -51,7 +49,6 @@ impl ChordSlopEditor {
             view: View::default(),
             user: UserPresets::default(),
             last_note: 0,
-            size_fixed: false,
         }
     }
 
@@ -219,26 +216,11 @@ impl ChordSlopEditor {
 }
 
 impl ChordSlopEditor {
-    /// Make baseview and egui agree on the window size.
-    ///
-    /// baseview on Windows stores a new size before its handler exists, so a host that resizes
-    /// the window while it opens (MorningDAW makes it 3 points shorter) leaves egui drawing at the
-    /// old size, and Windows squeezes the image. Resizing the window once sends a fresh size to
-    /// both: the host either keeps the asked size or shrinks it again, and egui hears about it.
-    fn check_size(&mut self, ui: &egui::Ui, frame: &mut nice_plug_egui::Frame) {
+    /// Tell the view the window size as baseview knows it, for the status tooltip. It shows
+    /// whether the plugin draws at the size of its window when a host shows it at another one.
+    fn check_size(&mut self, frame: &mut nice_plug_egui::Frame) {
         let window = frame.baseview_window().size().logical;
-        let drawn = ui.ctx().content_rect().size();
-        let differs = (window.width as f32 - drawn.x).abs() > 0.5
-            || (window.height as f32 - drawn.y).abs() > 0.5;
         self.view.window_size = Some((window.width as f32, window.height as f32));
-        if differs && !self.size_fixed {
-            self.size_fixed = true;
-            let size = nice_plug_egui::baseview::dpi::LogicalSize::new(
-                view::WIDTH as f64,
-                view::HEIGHT as f64,
-            );
-            let _ = frame.baseview_window().resize(size);
-        }
     }
 }
 
@@ -261,11 +243,10 @@ impl NiceEguiApp for ChordSlopEditor {
         }
         self.shared.learn_armed.store(false, Ordering::Relaxed);
         self.gui = None;
-        self.size_fixed = false;
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut nice_plug_egui::Frame) {
-        self.check_size(ui, frame);
+        self.check_size(frame);
         let learned = self.shared.learned.swap(-1, Ordering::Relaxed);
         if learned >= 0 {
             let note = learned.min(chordslop_core::session::MAX_LOW_NOTE);
