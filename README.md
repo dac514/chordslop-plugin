@@ -199,7 +199,8 @@ cargo fmt && cargo test
 ### Releases
 
 Push a tag `vX.Y.Z` that matches the version in `plugin/Cargo.toml`. The release workflow builds
-the Linux, Windows and macOS bundles and attaches them to a GitHub release.
+the Linux, Windows and macOS bundles. It attaches them and a file of their SHA-256 sums to a
+GitHub release. The text at the top of each release comes from `.github/release-notes.md`.
 
 ## License
 
