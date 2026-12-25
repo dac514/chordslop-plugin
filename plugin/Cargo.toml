@@ -1,6 +1,6 @@
 [package]
 name = "chordslop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Chord pads as a CLAP note effect"
 edition.workspace = true
 rust-version.workspace = true
