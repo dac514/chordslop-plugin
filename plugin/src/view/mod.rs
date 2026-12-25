@@ -6,6 +6,7 @@
 //! test can draw it without a host.
 
 mod keys;
+mod paint;
 pub mod theme;
 mod wheel;
 mod widgets;
