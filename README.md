@@ -165,6 +165,7 @@ mv -f ~/.clap/.chordslop.clap.new ~/.clap/chordslop.clap
 | `plugin/src/sync.rs` | applies host parameter changes to the session |
 | `plugin/src/view/` | the window, drawn with egui: layout, circle, keyboard, widgets and theme |
 | `plugin/src/editor.rs` | connects the window to the plugin |
+| `plugin/src/window_size.rs` | reports the window size to the host at the scale of a Linux desktop |
 | `plugin/tests/render.rs` | draws the window offscreen into `target/ui/*.png` |
 | `plugin/tests/cache.rs` | checks that the window never shows an old picture from its cache |
 | `plugin/examples/window_cpu.rs` | measures the CPU load of one frame of the window |
