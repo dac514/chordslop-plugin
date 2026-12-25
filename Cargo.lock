@@ -365,6 +365,7 @@ dependencies = [
  "nice-plug-egui",
  "rtrb",
  "triple_buffer",
+ "x11rb",
 ]
 
 [[package]]

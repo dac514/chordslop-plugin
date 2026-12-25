@@ -77,7 +77,7 @@ and Intel Macs. Nobody has tested it on a Mac yet, so please report how it goes.
 
 ## Use it in MorningDAW
 
-ChordSlop is tested in [MorningDAW](https://morningdewmedia.com/products/morningdaw/) on Linux and
+ChordSlop is tested in [MorningDAW](https://edu.morningdewmedia.com/product/morningdaw) on Linux and
 Windows. It should work in any host that loads CLAP note effects.
 
 1. On an instrument track (Track 1), add ChordSlop in front of the instrument: use the *+* in
@@ -165,6 +165,7 @@ mv -f ~/.clap/.chordslop.clap.new ~/.clap/chordslop.clap
 | `plugin/src/sync.rs` | applies host parameter changes to the session |
 | `plugin/src/view/` | the window, drawn with egui: layout, circle, keyboard, widgets and theme |
 | `plugin/src/editor.rs` | connects the window to the plugin |
+| `plugin/src/window_size.rs` | reports the window size to the host at the scale of a Linux desktop |
 | `plugin/tests/render.rs` | draws the window offscreen into `target/ui/*.png` |
 | `plugin/tests/cache.rs` | checks that the window never shows an old picture from its cache |
 | `plugin/examples/window_cpu.rs` | measures the CPU load of one frame of the window |

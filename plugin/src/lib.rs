@@ -9,6 +9,7 @@ pub mod engine;
 pub mod held;
 mod sync;
 pub mod view;
+mod window_size;
 
 use chordslop_core::session::Session;
 use chordslop_core::voicing::Style;
@@ -20,7 +21,7 @@ use nice_plug::{
     midi::{Channel, Key, VoiceID},
     prelude::*,
 };
-use nice_plug_egui::{EguiEditor, EguiEditorState, EguiNiceSettings, RepaintNotifier};
+use nice_plug_egui::{EguiEditorState, EguiNiceSettings, RepaintNotifier};
 use std::sync::{
     Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard,
     atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
@@ -422,7 +423,7 @@ impl Plugin for ChordSlop {
     const MIDI_OUTPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
-    type Editor = EguiEditor<editor::ChordSlopEditor>;
+    type Editor = window_size::ChordSlopWindow;
     type SysExMessage = ();
     type BackgroundTask = Task;
 
@@ -442,12 +443,13 @@ impl Plugin for ChordSlop {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        nice_plug_egui::create_egui_editor(
+        let inner = nice_plug_egui::create_egui_editor(
             self.editor_state.clone(),
             self.repaint_notifier.clone(),
             EguiNiceSettings::new(),
             self.initial_editor.take()?,
-        )
+        )?;
+        Some(window_size::ChordSlopWindow::new(inner, WINDOW_SIZE))
     }
 
     fn activate(

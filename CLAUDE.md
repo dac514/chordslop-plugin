@@ -48,6 +48,11 @@ file holds only what they do not say.
 - A debug build aborts the process when `process()` allocates, and that stops the host too. A
   release build does not check. `cargo xtask bundle chordslop` without `--release` makes a debug
   bundle, which finds an allocation that the tests miss.
+- On Linux, baseview takes the scale of the window from `Xft.dpi`, but the host asks for the size
+  before the window opens. `window_size::ChordSlopWindow` reads `Xft.dpi` too and reports the size
+  at that scale. Without it, a host on a desktop at 200% cuts off most of the window. To test a
+  scale without a change to the desktop, start the host with `XENVIRONMENT` set to a file that
+  holds the line `Xft.dpi: 192`.
 - On Windows, MorningDAW shows the window 3 rows shorter than asked, so a one-pixel line can
   vanish. The Windows display stack drops the rows after the plugin draws. A second resize of
   the window did not help. The problem is reported upstream as RustAudio/baseview#385.
