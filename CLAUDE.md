@@ -31,6 +31,14 @@ file holds only what they do not say.
   serde names of the `Session` fields. The user preset file depends on the serde names in
   `core/src/presets/user.rs`. Never change these names without a migration. A new `Session` field
   needs a default, so older projects still load.
+- The window draws only when something changes. `process()` wakes it through the repaint notifier.
+  Do not add a repaint that runs all the time.
+- `widgets::framed` draws each box through `paint::cached`, which keeps its triangles until its key
+  changes. The key must hold everything that the drawing reads. Text stays outside. When you cache
+  another part, add a state to `plugin/tests/cache.rs` that changes it.
+- Measure before and after a change to the drawing code, with the program in the README under "CPU
+  load". A cache for the circle and the keyboard was tried, and it saved nothing: egui copies the
+  kept triangles about as fast as it makes such simple shapes.
 - The core stores Renoise note values, where 48 is C-4. The window names notes as MorningDAW
   does, where MIDI note 60 is C4. Use `note_label` and `octave_label` for any note or octave
   shown to the user.

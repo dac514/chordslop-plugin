@@ -166,6 +166,8 @@ mv -f ~/.clap/.chordslop.clap.new ~/.clap/chordslop.clap
 | `plugin/src/view/` | the window, drawn with egui: layout, circle, keyboard, widgets and theme |
 | `plugin/src/editor.rs` | connects the window to the plugin |
 | `plugin/tests/render.rs` | draws the window offscreen into `target/ui/*.png` |
+| `plugin/tests/cache.rs` | checks that the window never shows an old picture from its cache |
+| `plugin/examples/window_cpu.rs` | measures the CPU load of one frame of the window |
 | `plugin/assets/fonts/` | Noto Sans, under the SIL Open Font License (`OFL.txt`) |
 | `tools/golden/` | Lua scripts that build the golden JSON from the Lua tool |
 | `xtask/` | `cargo xtask bundle`, the nice-plug bundler |
@@ -178,6 +180,25 @@ note 60 is C4.
 
 `cargo test -p chordslop --test render -- --ignored` draws the window offscreen and saves PNG
 files in `target/ui/`. It needs a GPU adapter or a software Vulkan driver.
+
+### CPU load
+
+The window draws only when something changes: a note, a parameter, the mouse or a turn of the
+circle. This program measures what one frame costs, without a host:
+
+```sh
+cargo run --release -p chordslop --example window_cpu
+```
+
+A frame takes about 0.3 ms. That is about 1% of one core at 30 frames a second. The work of the
+graphics driver comes on top, and only a host shows it. In MorningDAW on Linux, the open window
+took this share of one core:
+
+| state | load |
+|---|---|
+| nothing plays | 0.1% |
+| a clip plays chords | 0.5% |
+| the mouse moves over the pads | 5% |
 
 ### Golden tests
 

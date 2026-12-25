@@ -1,6 +1,7 @@
 //! Renoise-style controls, each drawn into a given rectangle: buttons, popups, the segmented
 //! switch, value boxes, checkboxes and group panels.
 
+use super::paint;
 use super::theme::{self, *};
 use egui::emath::GuiRounding;
 use egui::{
@@ -38,9 +39,12 @@ pub fn fit_text(ui: &Ui, text: &str, font: FontId, width: f32) -> String {
 pub fn framed(ui: &Ui, rect: Rect, radius: CornerRadius, fill: Color32, edge: Color32) -> Rect {
     let ppp = ui.ctx().pixels_per_point();
     let r = rect.round_to_pixels(ppp);
-    let p = ui.painter();
-    p.rect_filled(r, radius, edge);
-    p.rect_filled(r.shrink(1.0 / ppp), radius, fill);
+    // No two boxes share a place, so the place names the box.
+    let place = paint::rect_key(r);
+    paint::cached(ui, place, (place, radius, fill, edge), |p| {
+        p.rect_filled(r, radius, edge);
+        p.rect_filled(r.shrink(1.0 / ppp), radius, fill);
+    });
     r
 }
 
